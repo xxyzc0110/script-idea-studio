@@ -1,8 +1,8 @@
-﻿<template>
+<template>
   <view>
     <view class="card">
       <view class="card-title">导入素材</view>
-      <view class="muted small mb8">支持的格式：txt / md / docx / pdf。上传的素材只用于本项目的结构拆解与重构，注意素材授权。</view>
+      <view class="muted small mb8">支持的格式：txt / md / docx / pdf（20MB 以内）。H5 可直接选文件；微信小程序可从聊天记录选择文件；任何端都可以粘贴文本。上传的素材只用于本项目的结构拆解与重构，注意素材授权。</view>
       <view class="row wrap gap8">
         <view class="btn primary" :class="{ disabled: uploading }" @tap="pickFile">{{ uploading ? '上传中…' : '上传文件' }}</view>
         <view class="btn plain" @tap="showPaste = !showPaste">{{ showPaste ? '收起粘贴' : '粘贴文本' }}</view>
@@ -118,8 +118,22 @@ function pickFile() {
     fail: () => {},
   })
   // #endif
+  // #ifdef MP-WEIXIN
+  uni.chooseMessageFile({
+    count: 1,
+    type: 'file',
+    extension: ['.txt', '.md', '.docx', '.pdf'],
+    success: (res: any) => {
+      const f = res.tempFiles && res.tempFiles[0]
+      if (f) uploadFile(f)
+    },
+    fail: () => {},
+  })
+  // #endif
   // #ifndef H5
-  toast('小程序端请使用「粘贴文本」方式导入')
+  // #ifndef MP-WEIXIN
+  toast('当前端请使用「粘贴文本」方式导入')
+  // #endif
   // #endif
 }
 
@@ -129,6 +143,7 @@ function uploadFile(f: any) {
     url: `${API_BASE}/api/projects/${props.projectId}/materials/upload`,
     filePath: f.path || '',
     name: 'file',
+    formData: f.name ? { name: f.name } : undefined,
     success: (res: any) => {
       let data: any = res.data
       try { data = typeof data === 'string' ? JSON.parse(data) : data } catch { /* ignore */ }
