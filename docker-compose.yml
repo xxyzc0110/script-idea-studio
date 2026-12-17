@@ -1,0 +1,22 @@
+﻿services:
+  backend:
+    build: ./backend
+    environment:
+      - SEED_DEMO=1
+      - DATABASE_URL=sqlite:////data/app.db
+    volumes:
+      - studio-data:/data
+    ports:
+      - "8010:8010"
+    restart: unless-stopped
+
+  frontend:
+    build: ./frontend
+    ports:
+      - "8080:80"
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+volumes:
+  studio-data:

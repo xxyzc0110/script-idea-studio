@@ -1,0 +1,22 @@
+﻿{
+  "pages": [
+    {
+      "path": "pages/index/index",
+      "style": {
+        "navigationBarTitleText": "剧本思路工坊"
+      }
+    },
+    {
+      "path": "pages/project/project",
+      "style": {
+        "navigationBarTitleText": "项目工作台"
+      }
+    }
+  ],
+  "globalStyle": {
+    "navigationBarTextStyle": "black",
+    "navigationBarTitleText": "剧本思路工坊",
+    "navigationBarBackgroundColor": "#f4f1ea",
+    "backgroundColor": "#f4f1ea"
+  }
+}
