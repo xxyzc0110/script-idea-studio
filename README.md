@@ -1,4 +1,4 @@
-﻿# 剧本思路工坊（剧本思路开发小程序）
+# 剧本思路工坊（剧本思路开发小程序）
 
 结合已有小说 / 剧本做结构拆解与重构，推演下一步可能发生的情节，并把选定的走向锁定为剧本事件点；同时沉淀人物五维卡、场景要素卡、道具卡与专业摄影分镜，支持按画风生成提示词并导出设定文档与分镜表。
 
@@ -95,7 +95,7 @@ cd frontend
 npm run build:mp-weixin
 ```
 
-用微信开发者工具导入 `frontend/dist/build/mp-weixin`，在 `src/manifest.json` 中把 `mp-weixin.appid` 换成自己的 AppID，并在 `frontend/.env`（或构建环境变量）设置 `VITE_API_BASE=https://你的后端地址`（小程序要求 HTTPS 合法域名）。小程序端上传文件受平台限制，请使用"粘贴文本"导入素材；导出会调用 `uni.downloadFile` 打开文档。
+用微信开发者工具导入 `frontend/dist/build/mp-weixin`，在 `src/manifest.json` 中把 `mp-weixin.appid` 换成自己的 AppID，并在 `frontend/.env`（或构建环境变量）设置 `VITE_API_BASE=https://你的后端地址`（小程序要求 HTTPS 合法域名）。小程序端素材导入：点击「上传文件」会调用 `uni.chooseMessageFile` 从微信聊天记录选择 txt / md / docx / pdf 文件上传（`POST /api/projects/{id}/materials/upload`）；也可随时「粘贴文本」；导出会调用 `uni.downloadFile` 打开文档。
 
 ## Docker 一键启动
 
