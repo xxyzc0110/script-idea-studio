@@ -923,21 +923,78 @@ def build_character(char: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+GENERIC_PAIR_ACTIONS = [
+    "站在画面中，双眼望向旁侧",
+    "倚靠在画面边缘，神情克制",
+    "侧身行走中，衣摆自然摆动",
+    "坐在近处，微微低头",
+    "背对镜头回望，只露出侧脸",
+    "静静伫立，光影落在脸上",
+    "俯身看向下方，动作自然",
+    "抬起一只手，停在半空",
+]
+
+
+def _pair_text(text: str) -> str:
+    text = (text or "").strip()
+    if not text:
+        return ""
+    return text if text.endswith(("。", "！", "？", ".", "!", "?")) else text + "。"
+
+
+def build_custom_scene(group: dict[str, Any]) -> dict[str, Any]:
+    prompt = (group.get("prompt") or "").strip()
+    summary = (group.get("summary") or "").strip()
+    if not summary:
+        summary = prompt[:60] + ("…" if len(prompt) > 60 else "")
+    return {
+        "id": group["id"],
+        "name": group.get("name") or "自定义场景",
+        "summary": summary,
+        "chips": ["空镜", "自定义场景组", "自定义"],
+        "meta": {"aspect": "自定义", "resolution": "自定义", "camera": "自定义", "layout": "场景空镜"},
+        "sections": [{"label": "自定义场景提示词", "content": prompt}],
+        "full_prompt": prompt,
+        "negative_prompt": (group.get("negative") or "").strip() or "、".join(SCENE_GLOBAL_FORBIDDEN),
+    }
+
+
+def build_custom_character(group: dict[str, Any]) -> dict[str, Any]:
+    prompt = (group.get("prompt") or "").strip()
+    summary = (group.get("summary") or "").strip()
+    if not summary:
+        summary = prompt[:60] + ("…" if len(prompt) > 60 else "")
+    return {
+        "id": group["id"],
+        "name": group.get("name") or "自定义人物",
+        "summary": summary,
+        "chips": ["自定义人物组", "自定义"],
+        "meta": {"aspect": "自定义", "layout": "人物提示词"},
+        "sections": [{"label": "自定义人物提示词", "content": prompt}],
+        "full_prompt": prompt,
+        "negative_prompt": (group.get("negative") or "").strip() or CHARACTER_NEGATIVE,
+    }
+
+
 def build_pair(
-    theme: dict[str, Any], variant: dict[str, Any], char: dict[str, Any], rng: random.Random
+    scene_title: str,
+    scene_desc: str,
+    scene_light: str,
+    char_desc: str,
+    actions: list[str],
+    rng: random.Random,
 ) -> dict[str, Any]:
-    action = rng.choice(theme["pair_actions"])
+    action = rng.choice(actions)
     position = rng.choice(PAIR_POSITIONS)
     shot = rng.choice(PAIR_SHOTS)
     lens = rng.choice(PAIR_LENSES)
     full_prompt = (
-        f"电影剧照，{theme['name']}（{variant['label']}），16:9 横版，4K，真人电影实拍质感，"
+        f"电影剧照，{scene_title}，16:9 横版，4K，真人电影实拍质感，"
         f"ARRI ALEXA LF，{lens}，T2.8，平视机位，{shot}。"
-        f"场景：{theme['middle']}；{theme['one_side']}；{theme['other_side']}；{'；'.join(theme['props'][:2])}。"
-        f"人物：{char['age_gender']}，{char['face']}；{char['hair']}；{char['outfit']}；{char['accessories']}。"
+        f"场景：{_pair_text(scene_desc)}"
+        f"人物：{_pair_text(char_desc)}"
         f"人物{action}，{position}。"
-        f"光线：{variant['main_light']}；{theme['light']}。"
-        f"色彩：整体色彩以{theme['palette_colors']}为主，{theme['filter']}。"
+        f"{scene_light}"
         "人物与场景的光比自然融合，人物服装、发型与外观严格按设定呈现。"
         f"严格禁止：{PAIR_NEGATIVE}。"
     )
@@ -953,27 +1010,72 @@ def generate(
     seed: int | None = None,
     scene_id: str | None = None,
     character_id: str | None = None,
+    custom_scenes: list[dict[str, Any]] | None = None,
+    custom_characters: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     if seed is None:
         seed = random.SystemRandom().randrange(1, 1_000_000_000)
     rng = random.Random(seed)
-    theme = _pick(SCENES, scene_id, rng)
-    char = _pick(CHARACTERS, character_id, rng)
-    scene = build_scene(theme, rng)
-    character = build_character(char)
-    pair = build_pair(theme, scene.pop("_variant"), char, rng)
+    scene_pool = list(SCENES) + [dict(g, _custom=True) for g in (custom_scenes or [])]
+    char_pool = list(CHARACTERS) + [dict(g, _custom=True) for g in (custom_characters or [])]
+    theme_or_group = _pick(scene_pool, scene_id, rng)
+    char_or_group = _pick(char_pool, character_id, rng)
+
+    if theme_or_group.get("_custom"):
+        scene = build_custom_scene(theme_or_group)
+        scene_title = scene["name"]
+        scene_desc = theme_or_group.get("pair_desc") or scene["full_prompt"]
+        scene_light = "光线与色彩：与场景自然融合，保持人物与场景光比一致，明暗层次丰富、不过曝。"
+        actions = GENERIC_PAIR_ACTIONS
+    else:
+        theme = theme_or_group
+        scene = build_scene(theme, rng)
+        variant = scene.pop("_variant")
+        scene_title = f"{theme['name']}（{variant['label']}）"
+        scene_desc = (
+            f"{theme['middle']}；{theme['one_side']}；{theme['other_side']}；"
+            f"{'；'.join(theme['props'][:2])}。"
+        )
+        scene_light = (
+            f"光线：{variant['main_light']}；{theme['light']}。"
+            f"色彩：整体色彩以{theme['palette_colors']}为主，{theme['filter']}。"
+        )
+        actions = theme["pair_actions"]
+
+    if char_or_group.get("_custom"):
+        character = build_custom_character(char_or_group)
+        char_desc = char_or_group.get("pair_desc") or character["full_prompt"]
+    else:
+        char = char_or_group
+        character = build_character(char)
+        char_desc = (
+            f"{char['age_gender']}，{char['face']}；{char['hair']}；"
+            f"{char['outfit']}；{char['accessories']}。"
+        )
+
+    pair = build_pair(scene_title, scene_desc, scene_light, char_desc, actions, rng)
     return {
         "seed": seed,
-        "scene_id": theme["id"],
-        "character_id": char["id"],
+        "scene_id": theme_or_group["id"],
+        "character_id": char_or_group["id"],
         "scene": scene,
         "character": character,
         "pair": pair,
     }
 
 
-def options() -> dict[str, Any]:
-    return {
-        "scenes": [{"id": s["id"], "name": s["name"], "summary": s["summary"]} for s in SCENES],
-        "characters": [{"id": c["id"], "name": c["label"], "summary": c["summary"]} for c in CHARACTERS],
-    }
+def options(
+    custom_scenes: list[dict[str, Any]] | None = None,
+    custom_characters: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    scenes = [{"id": s["id"], "name": s["name"], "summary": s["summary"]} for s in SCENES]
+    scenes += [
+        {"id": g["id"], "name": g["name"], "summary": g.get("summary", ""), "custom": True}
+        for g in custom_scenes or []
+    ]
+    characters = [{"id": c["id"], "name": c["label"], "summary": c["summary"]} for c in CHARACTERS]
+    characters += [
+        {"id": g["id"], "name": g["name"], "summary": g.get("summary", ""), "custom": True}
+        for g in custom_characters or []
+    ]
+    return {"scenes": scenes, "characters": characters}

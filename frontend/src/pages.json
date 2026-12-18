@@ -13,9 +13,15 @@
       }
     },
     {
-      "path": "pages/prompt/prompt",
+      "path": "pages/promptgen/prompt",
       "style": {
         "navigationBarTitleText": "随机配对提示词"
+      }
+    },
+    {
+      "path": "pages/promptgen/groups",
+      "style": {
+        "navigationBarTitleText": "模板组管理"
       }
     }
   ],

@@ -23,3 +23,5 @@ npm-debug.log*
 .vscode/
 
 frontend/_npm-*.log*
+frontend/src/pages/prompt/
+frontend/src/pages/prompt_old/

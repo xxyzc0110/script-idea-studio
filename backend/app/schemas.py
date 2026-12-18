@@ -1,4 +1,4 @@
-﻿from typing import Any, Optional
+from typing import Any, Optional
 
 from pydantic import BaseModel, Field
 
@@ -183,3 +183,12 @@ class BeatUpdate(BaseModel):
     score: Optional[int] = None
     risk: Optional[str] = None
     status: Optional[str] = None
+
+
+class PromptGroupPayload(BaseModel):
+    kind: str = Field(pattern="^(scene|character)$")
+    name: str = Field(min_length=1, max_length=200)
+    summary: str = Field(default="", max_length=500)
+    prompt: str = Field(min_length=1)
+    negative: str = ""
+    pair_desc: str = ""

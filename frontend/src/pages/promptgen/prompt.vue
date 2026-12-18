@@ -9,6 +9,10 @@
       <view class="card-title">主题配对</view>
       <view class="small muted">从场景库随机选一个空间，从人物库随机选一个角色，再把人物放进场景，生成可直接给 AI 工具的文生图提示词。</view>
       <view class="btn primary block mt16" :class="{ disabled: busy }" @tap="generate()">{{ busy ? '生成中…' : '随机配对生成' }}</view>
+      <view class="row wrap gap8 mt16">
+        <view class="btn ghost sm" @tap="openGroups">管理模板组</view>
+        <text class="small muted" style="align-self: center">可添加自己的场景 / 人物提示词组</text>
+      </view>
       <view class="row wrap gap8 mt16" v-if="data">
         <view class="btn plain sm" :class="{ disabled: busy }" @tap="swapScene">只换场景</view>
         <view class="btn plain sm" :class="{ disabled: busy }" @tap="swapCharacter">只换人物</view>
@@ -122,6 +126,10 @@ async function generate(opts: { scene_id?: string; character_id?: string } = {})
     busy.value = false
     loading.value = false
   }
+}
+
+function openGroups() {
+  uni.navigateTo({ url: '/pages/promptgen/groups' })
 }
 
 function swapScene() {
