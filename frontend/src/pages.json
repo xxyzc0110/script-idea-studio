@@ -11,6 +11,12 @@
       "style": {
         "navigationBarTitleText": "项目工作台"
       }
+    },
+    {
+      "path": "pages/prompt/prompt",
+      "style": {
+        "navigationBarTitleText": "随机配对提示词"
+      }
     }
   ],
   "globalStyle": {

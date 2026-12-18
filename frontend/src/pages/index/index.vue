@@ -11,6 +11,16 @@
       <view class="btn primary block mt16" @tap="openImport">导入原稿并自动分析</view>
     </view>
 
+    <view class="card prompt-entry mt16" @tap="openPrompt">
+      <view class="row-between">
+        <view class="grow">
+          <view class="card-title" style="margin-bottom: 0">随机配对提示词</view>
+          <view class="small muted mt8">场景空镜 × 人物六视图，一键生成可直接给 AI 的文生图提示词</view>
+        </view>
+        <text class="chip accent" style="margin-left: 16rpx">新功能</text>
+      </view>
+    </view>
+
     <view class="row-between mt16">
       <text class="section-title">我的项目</text>
       <view class="btn sm primary" @tap="openNew">＋ 新建项目</view>
@@ -148,6 +158,10 @@ function fileStem(name: string) {
   const n = (name || '').trim()
   const i = n.lastIndexOf('.')
   return i > 0 ? n.slice(0, i) : n || '导入原稿'
+}
+
+function openPrompt() {
+  uni.navigateTo({ url: '/pages/prompt/prompt' })
 }
 
 function openImport() {

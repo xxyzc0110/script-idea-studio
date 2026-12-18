@@ -1,9 +1,9 @@
-﻿from fastapi import FastAPI
+from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from .config import settings
 from .database import Base, SessionLocal, engine
-from .routers import exports, generation, materials, projects
+from .routers import exports, generation, materials, projects, prompt
 from .seed import seed_demo_if_empty
 
 Base.metadata.create_all(bind=engine)
@@ -21,6 +21,7 @@ app.include_router(projects.router)
 app.include_router(materials.router)
 app.include_router(generation.router)
 app.include_router(exports.router)
+app.include_router(prompt.router)
 
 
 @app.on_event("startup")
