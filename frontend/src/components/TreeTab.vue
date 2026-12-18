@@ -1,4 +1,4 @@
-﻿<template>
+<template>
   <view>
     <view class="row-between mb16">
       <text class="muted small">共 {{ totalBeats }} 个事件点 · {{ chapters.length }} 章</text>
@@ -43,6 +43,10 @@
         <view v-if="b.impact" class="small kv"><text class="k">后续影响</text>{{ b.impact }}</view>
         <view v-if="b.payoff" class="small kv"><text class="k">伏笔动作</text>{{ b.payoff }}</view>
         <view v-if="b.risk" class="small kv muted"><text class="k">风险</text>{{ b.risk }}</view>
+        <view v-if="b.body" class="row mt8">
+          <text class="btn sm plain" @tap="toggleBody(b.id)">{{ openBodies[b.id] ? '收起正文' : `查看正文 · ${b.body.length} 字` }}</text>
+        </view>
+        <view v-if="b.body && openBodies[b.id]" class="body-preview">{{ b.body }}</view>
       </view>
     </view>
 
@@ -112,6 +116,7 @@ const emit = defineEmits(['changed'])
 const chapters = ref<any[]>([])
 const unassigned = ref<any[]>([])
 const openChapters = reactive<Record<string, boolean>>({})
+const openBodies = reactive<Record<number, boolean>>({})
 const showSheet = ref(false)
 const editingId = ref<number | null>(null)
 const busy = ref(false)
@@ -168,6 +173,9 @@ async function load() {
 
 function toggleChapter(key: string) {
   openChapters[key] = !openChapters[key]
+}
+function toggleBody(id: number) {
+  openBodies[id] = !openBodies[id]
 }
 
 function openNew() {
@@ -263,4 +271,15 @@ onMounted(load)
 .beat-title { font-size: 28rpx; font-weight: 700; margin: 10rpx 0 6rpx; }
 .kv { margin-bottom: 4rpx; }
 .k { color: #8a8172; margin-right: 8rpx; }
+.body-preview {
+  margin-top: 10rpx;
+  padding: 14rpx;
+  border-radius: 10rpx;
+  background: #fff;
+  border: 2rpx solid #e3efe9;
+  white-space: pre-wrap;
+  line-height: 1.8;
+  font-size: 26rpx;
+  color: #2c3a34;
+}
 </style>

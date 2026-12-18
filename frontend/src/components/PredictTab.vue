@@ -1,4 +1,4 @@
-﻿<template>
+<template>
   <view>
     <view class="card">
       <view class="card-title">生成新走向</view>
@@ -53,7 +53,19 @@
         <view class="row mt8 wrap gap8">
           <text v-if="p.chosen_index === idx" class="chip green">已选定</text>
           <text v-else-if="p.chosen_index !== null && p.chosen_index !== undefined" class="chip">未选中</text>
-          <text v-else class="btn sm primary" :class="{ disabled: choosing === p.id }" @tap="choose(p, idx)">选择并锁定为事件点</text>
+          <text v-else class="btn sm primary" :class="{ disabled: choosing === p.id }" @tap="choose(p, idx)">
+            {{ choosing === p.id ? '锁定并生成正文…' : '选择并锁定为事件点' }}
+          </text>
+        </view>
+        <view v-if="p.chosen_index === idx" class="body-box">
+          <view class="row-between">
+            <text class="small muted">正文{{ p.beat && p.beat.body ? ` · ${p.beat.body.length} 字` : '' }}</text>
+            <text class="btn sm plain" :class="{ disabled: generating === p.id }" @tap="regen(p)">
+              {{ generating === p.id ? '生成中…' : (p.beat && p.beat.body ? '重新生成正文' : '生成正文') }}
+            </text>
+          </view>
+          <view v-if="p.beat && p.beat.body" class="body-text">{{ p.beat.body }}</view>
+          <view v-else class="muted small mt8">还没有正文，点击右上角生成。</view>
         </view>
       </view>
     </view>
@@ -70,6 +82,7 @@ const emit = defineEmits(['changed'])
 const predictions = ref<any[]>([])
 const busy = ref(false)
 const choosing = ref<number | null>(null)
+const generating = ref<number | null>(null)
 const form = reactive({
   core_conflict: '',
   constraints: '',
@@ -108,16 +121,45 @@ async function run() {
 }
 
 async function choose(p: any, idx: number) {
+  if (choosing.value === p.id) return
   choosing.value = p.id
   try {
-    await api.post(`/api/predictions/${p.id}/choose`, { candidate_index: idx })
+    const res = await api.post(`/api/predictions/${p.id}/choose`, { candidate_index: idx })
     p.chosen_index = idx
-    toast('已锁定为事件点', 'success')
+    if (res && res.beat) p.beat = res.beat
+    toast('已锁定为事件点，并生成正文', 'success')
     emit('changed')
   } catch (e) {
     toast(errorText(e))
   } finally {
     choosing.value = null
+  }
+}
+
+async function regen(p: any) {
+  if (generating.value === p.id) return
+  generating.value = p.id
+  try {
+    let beat = p.beat
+    if (!beat || !beat.id) {
+      if (p.chosen_index === null || p.chosen_index === undefined) {
+        toast('请先选择并锁定为事件点')
+        return
+      }
+      // 旧版推演记录：锁定过但没有关联事件点，补建关联并生成正文。
+      const res = await api.post(`/api/predictions/${p.id}/choose`, { candidate_index: p.chosen_index })
+      if (res && res.beat) p.beat = res.beat
+      toast('已补建事件点并生成正文', 'success')
+      emit('changed')
+      return
+    }
+    const res = await api.post(`/api/beats/${beat.id}/write_body`)
+    p.beat = res.beat || { ...beat, body: res.body }
+    toast('正文已生成', 'success')
+  } catch (e) {
+    toast(errorText(e))
+  } finally {
+    generating.value = null
   }
 }
 
@@ -136,4 +178,18 @@ onMounted(load)
 .cand-title { font-size: 28rpx; font-weight: 700; }
 .kv { margin-bottom: 4rpx; }
 .k { color: #8a8172; margin-right: 8rpx; }
+.body-box {
+  border: 2rpx solid #e3efe9;
+  background: #fff;
+  border-radius: 12rpx;
+  padding: 16rpx;
+  margin-top: 12rpx;
+}
+.body-text {
+  white-space: pre-wrap;
+  line-height: 1.8;
+  font-size: 26rpx;
+  color: #2c3a34;
+  margin-top: 10rpx;
+}
 </style>

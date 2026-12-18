@@ -167,6 +167,7 @@ class BeatPayload(BaseModel):
     payoff: str = ""
     score: int = 0
     risk: str = ""
+    body: str = ""
     source_type: str = "manual"
 
 
@@ -182,6 +183,7 @@ class BeatUpdate(BaseModel):
     payoff: Optional[str] = None
     score: Optional[int] = None
     risk: Optional[str] = None
+    body: Optional[str] = None
     status: Optional[str] = None
 
 

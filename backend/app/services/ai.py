@@ -1,4 +1,4 @@
-﻿"""AI 能力编排：优先调用大模型，失败或未配置时回退本地规则引擎。"""
+"""AI 能力编排：优先调用大模型，失败或未配置时回退本地规则引擎。"""
 from __future__ import annotations
 
 from . import local_engine
@@ -67,6 +67,21 @@ async def predict(context: dict, count: int = 3, novelty: int = 50):
         except Exception:
             pass
     return local_engine.predict_candidates(context, count=count, novelty=novelty), "local"
+
+
+async def write_body(context: dict, min_chars: int = 400):
+    """根据事件点生成正文，保证不少于 min_chars 字；优先大模型，失败回退本地引擎。"""
+    if llm_available():
+        try:
+            data = await chat_json(*build_messages("body", context))
+            body = (data.get("body") or data.get("content") or "").strip()
+            if body:
+                if len(body) < min_chars:
+                    body = local_engine.extend_body(body, context, min_chars)
+                return body, "llm"
+        except Exception:
+            pass
+    return local_engine.write_body(context, min_chars=min_chars), "local"
 
 
 async def generate_characters(context: dict, count: int = 0):

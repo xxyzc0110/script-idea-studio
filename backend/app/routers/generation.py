@@ -1,4 +1,4 @@
-﻿from __future__ import annotations
+from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
@@ -119,6 +119,102 @@ async def predict(pid: int, payload: PredictionRequest, db: Session = Depends(ge
     return as_dict(prediction)
 
 
+def _body_context(db: Session, beat: Beat) -> dict:
+    """构造正文生成所需的上下文：项目、章节、人物、场景与前后事件点。"""
+    project = _project(db, beat.project_id)
+    chapter = db.get(Chapter, beat.chapter_id) if beat.chapter_id else None
+    chars = db.query(Character).filter(Character.project_id == project.id).order_by(Character.id).all()
+    scenes = db.query(Scene).filter(Scene.project_id == project.id).all()
+    prev = (
+        db.query(Beat)
+        .filter(Beat.project_id == project.id, Beat.order_index < beat.order_index)
+        .order_by(Beat.order_index.desc())
+        .limit(3)
+        .all()
+    )
+    prev = list(reversed(prev))
+    nxt = (
+        db.query(Beat)
+        .filter(Beat.project_id == project.id, Beat.order_index > beat.order_index)
+        .order_by(Beat.order_index.asc())
+        .first()
+    )
+    return {
+        "project": {
+            "title": project.title,
+            "genre": project.genre,
+            "art_style": project.art_style,
+            "episode_count": project.episode_count,
+            "synopsis": project.synopsis,
+        },
+        "chapter": {
+            "title": chapter.title if chapter else "",
+            "summary": chapter.summary if chapter else "",
+        },
+        "beat": {
+            "function_tag": beat.function_tag,
+            "title": beat.title,
+            "trigger_event": beat.trigger_event,
+            "conflict_escalation": beat.conflict_escalation,
+            "motivation": beat.motivation,
+            "cost": beat.cost,
+            "impact": beat.impact,
+            "payoff": beat.payoff,
+            "risk": beat.risk,
+        },
+        "characters": [
+            {
+                "name": c.name,
+                "role": c.role,
+                "appearance": c.appearance,
+                "expression": c.expression,
+                "body_language": c.body_language,
+                "physical": c.physical,
+                "psychology": c.psychology,
+                "snapshot": c.snapshot,
+            }
+            for c in chars
+        ],
+        "scenes": [{"name": s.name, "tags": s.tags, "elements": s.elements} for s in scenes],
+        "previous_beats": [
+            {"title": b.title, "trigger_event": b.trigger_event, "impact": b.impact} for b in prev
+        ],
+        "next_beat": {"title": nxt.title, "trigger_event": nxt.trigger_event} if nxt else None,
+    }
+
+
+def _linked_beat(db: Session, prediction: Prediction) -> Beat | None:
+    beat = (
+        db.query(Beat)
+        .filter(Beat.prediction_id == prediction.id)
+        .order_by(Beat.id.desc())
+        .first()
+    )
+    if beat is not None or prediction.chosen_index is None:
+        return beat
+    candidates = prediction.candidates or []
+    idx = prediction.chosen_index
+    if idx < 0 or idx >= len(candidates):
+        return None
+    title = (candidates[idx] or {}).get("title") or ""
+    # 兼容旧数据：此前锁定的事件点没有记录 prediction_id，按标题回填关联。
+    beat = (
+        db.query(Beat)
+        .filter(
+            Beat.project_id == prediction.project_id,
+            Beat.source_type == "prediction",
+            Beat.prediction_id.is_(None),
+            Beat.title == title,
+        )
+        .order_by(Beat.id.desc())
+        .first()
+    )
+    if beat is not None:
+        beat.prediction_id = prediction.id
+        db.flush()
+    return beat
+
+
 @router.get("/projects/{pid}/predictions")
 def list_predictions(pid: int, db: Session = Depends(get_db)):
     _project(db, pid)
@@ -128,7 +224,14 @@ def list_predictions(pid: int, db: Session = Depends(get_db)):
         .order_by(Prediction.id.desc())
         .all()
     )
-    return as_list(rows)
+    items = []
+    for prediction in rows:
+        item = as_dict(prediction)
+        beat = _linked_beat(db, prediction)
+        item["beat"] = as_dict(beat) if beat else None
+        items.append(item)
+    db.commit()
+    return items
 
 
 @router.get("/predictions/{pred_id}")
@@ -140,7 +243,7 @@ def get_prediction(pred_id: int, db: Session = Depends(get_db)):
 
 
 @router.post("/predictions/{pred_id}/choose")
-def choose_prediction(pred_id: int, payload: ChooseRequest, db: Session = Depends(get_db)):
+async def choose_prediction(pred_id: int, payload: ChooseRequest, db: Session = Depends(get_db)):
     prediction = db.get(Prediction, pred_id)
     if not prediction:
         raise HTTPException(status_code=404, detail="推演记录不存在")
@@ -148,6 +251,19 @@ def choose_prediction(pred_id: int, payload: ChooseRequest, db: Session = Depend
     if payload.candidate_index < 0 or payload.candidate_index >= len(candidates):
         raise HTTPException(status_code=400, detail="候选走向序号越界")
     cand = candidates[payload.candidate_index]
+
+    # 幂等：已经锁定过事件点的推演，再次锁定只重新生成正文，不重复创建事件点。
+    linked = _linked_beat(db, prediction)
+    if linked is not None:
+        if prediction.chosen_index is not None and prediction.chosen_index != payload.candidate_index:
+            raise HTTPException(status_code=400, detail="该推演记录已锁定事件点")
+        prediction.chosen_index = payload.candidate_index
+        body, engine = await ai.write_body(_body_context(db, linked), min_chars=400)
+        linked.body = body
+        db.commit()
+        db.refresh(linked)
+        db.refresh(prediction)
+        return {"beat": as_dict(linked), "prediction": as_dict(prediction), "engine": engine}
 
     chapter_id = None
     if prediction.anchor_beat_id:
@@ -189,6 +305,7 @@ def choose_prediction(pred_id: int, payload: ChooseRequest, db: Session = Depend
         risk=cand.get("risk") or "",
         status="selected",
         source_type="prediction",
+        prediction_id=prediction.id,
     )
     db.add(beat)
     prediction.chosen_index = payload.candidate_index
@@ -209,10 +326,13 @@ def choose_prediction(pred_id: int, payload: ChooseRequest, db: Session = Depend
                 Beat.source_type == "prediction",
             ).update({"status": "needs_recalc"}, synchronize_session=False)
 
+    # 选定为事件点后，立即生成这个事件点可能的正文（至少 400 字）。
+    body, engine = await ai.write_body(_body_context(db, beat), min_chars=400)
+    beat.body = body
     db.commit()
     db.refresh(beat)
     db.refresh(prediction)
-    return {"beat": as_dict(beat), "prediction": as_dict(prediction)}
+    return {"beat": as_dict(beat), "prediction": as_dict(prediction), "engine": engine}
 
 
 # ---------------- 事件点 ----------------
@@ -248,6 +368,19 @@ def update_beat(bid: int, payload: BeatUpdate, db: Session = Depends(get_db)):
     db.commit()
     db.refresh(beat)
     return as_dict(beat)
+
+
+@router.post("/beats/{bid}/write_body")
+async def write_beat_body(bid: int, db: Session = Depends(get_db)):
+    """为指定事件点生成（或重新生成）可能的正文内容，至少 400 字。"""
+    beat = db.get(Beat, bid)
+    if not beat:
+        raise HTTPException(status_code=404, detail="事件点不存在")
+    body, engine = await ai.write_body(_body_context(db, beat), min_chars=400)
+    beat.body = body
+    db.commit()
+    db.refresh(beat)
+    return {"beat": as_dict(beat), "body": beat.body, "length": len(beat.body), "engine": engine}
 
 
 @router.post("/beats/{bid}/revert")

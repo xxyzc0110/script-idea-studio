@@ -1,4 +1,4 @@
-﻿"""本地规则引擎：未配置大模型 API Key 时的确定性兜底实现。
+"""本地规则引擎：未配置大模型 API Key 时的确定性兜底实现。
 
 它不做语义理解，只保证“结构完整、字段可执行、结果可复现”，
 用于跑通链路和离线演示。配置 LLM_API_KEY 后由 ai.py 优先调用大模型。
@@ -572,4 +572,118 @@ def reconstruct(text: str, mode: str = "structure_reuse", instruction: str = "",
         "copyright_note": "本结果只复用结构与功能位，不复制原文表达；入库素材须为公版、已授权或团队自有作品，发布前请人工确认。",
         "engine": "local",
     }
+
+
+def _names_from_context(context: dict) -> list[str]:
+    beat = context.get("beat") or {}
+    names = [
+        str(c.get("name")).strip()
+        for c in (context.get("characters") or [])
+        if str(c.get("name") or "").strip()
+    ]
+    if not names:
+        names = extract_names(
+            " ".join(str(beat.get(k, "")) for k in ("title", "trigger_event", "conflict_escalation", "motivation"))
+        )
+    if not names:
+        names = ["主角", "对手"]
+    elif len(names) == 1:
+        names = names + ["对手"]
+    return names
+
+
+def _body_fillers(context: dict, seed: int) -> list[str]:
+    beat = context.get("beat") or {}
+    project = context.get("project") or {}
+    names = _names_from_context(context)
+    lead, other = names[0], names[1]
+    scenes = context.get("scenes") or []
+    scene = scenes[0] if scenes else {}
+    sname = scene.get("name") or f"{project.get('genre') or '都市'}的街角"
+    elems = scene.get("elements") or {}
+    weather = elems.get("时间与天气") or _pick(["夜色压在窗外", "风从门缝里钻进来", "空气里带着潮气", "光线昏沉"], seed)
+    light = elems.get("光源") or _pick(["一盏灯在头顶轻轻晃着", "冷白的光落在地面", "远处的招牌一闪一闪"], seed)
+    sound = elems.get("声音") or _pick(["远处传来模糊的声响", "四周安静得能听见呼吸", "雨声断断续续"], seed)
+    dlg1 = _pick(["事情到了这一步，已经不由你说了算。", "这件事，你还要瞒多久？", "你确定自己扛得住接下来的后果吗？"], seed)
+    dlg2 = _pick(["我没有想瞒你，只是现在说还太早。", "你要的答案，我早就给过了。", "如果你一定要听真话，那就别后悔。"], seed + 1)
+    return [
+        f"{lead}没有立刻接话。{weather}，{light}，{sound}，把这一刻拉得很长。",
+        f"{other}往后退了半步，又停住。这个细微的动作落在{lead}眼里，比任何解释都更清楚。",
+        f"“{dlg1}”{lead}终于开口，声音比预想中平静。{other}抬眼看他，像在确认这句话到底有几分是真。",
+        f"屋里安静了几秒。{lead}想起之前那些被忽略的细节，它们一件件浮上来，拼成完整的轮廓。",
+        f"{lead}的手停在半空，随后慢慢收紧。既然已经走到这一步，他只剩一个选择——把话说到底，把真相摆到明面上。",
+        f"“{dlg2}”{other}回应，语气里带着一丝试探。{lead}没有避开，反而向前一步，把两个人的距离重新拉近。",
+        f"窗外光影晃了一下，{sname}又恢复了安静。可谁都知道，从这一刻起，事情已经不一样了。",
+        f"{lead}深吸一口气，把心里翻涌的情绪压下去。他清楚，接下来每一个决定，都会把局面推向无法回头的方向。",
+    ]
+
+
+def write_body(context: dict, min_chars: int = 400) -> str:
+    """根据已锁定的事件点生成一段可读的剧本正文，并保证不少于 min_chars 字。"""
+    beat = context.get("beat") or {}
+    project = context.get("project") or {}
+    names = _names_from_context(context)
+    lead, other = names[0], names[1]
+    chars = context.get("characters") or []
+    scenes = context.get("scenes") or []
+    scene = scenes[0] if scenes else {}
+    sname = scene.get("name") or f"{project.get('genre') or '都市'}的街角"
+    elems = scene.get("elements") or {}
+    title = (beat.get("title") or "这一幕").strip()
+    trigger = (beat.get("trigger_event") or "").strip()
+    escalation = (beat.get("conflict_escalation") or "").strip()
+    motivation = (beat.get("motivation") or "").strip()
+    cost = (beat.get("cost") or "").strip()
+    impact = (beat.get("impact") or "").strip()
+    payoff = (beat.get("payoff") or "").strip()
+    seed = _seed(title, trigger, lead, other, sname, len(chars))
+    weather = elems.get("时间与天气") or _pick(["暮色慢慢沉下来", "天色阴沉", "夜已经很深了"], seed)
+    light = elems.get("光源") or _pick(["一盏灯在头顶轻轻晃着", "昏黄的光落在地面", "远处的霓虹忽明忽暗"], seed)
+    sound = elems.get("声音") or _pick(["远处传来模糊的声响", "四周安静得能听见呼吸", "风从门缝里钻进来"], seed)
+    lead_char = chars[0] if chars else {}
+    other_char = chars[1] if len(chars) > 1 else {}
+    lead_exp = (lead_char.get("expression") or "").strip()
+    lead_lang = (lead_char.get("body_language") or "").strip()
+    other_exp = (other_char.get("expression") or "").strip()
+
+    paras = [
+        f"{weather}，{sname}里只剩下一个人的呼吸声。{light}，{sound}，像是有什么事情正在悄悄逼近。",
+        trigger or f"一件意料之外的事突然找上{lead}，把原本平静的节奏彻底打乱。",
+        f"{lead + lead_exp if lead_exp else lead + '没有马上开口'}。{lead_lang or '手指不自觉地收紧，又很快松开'}。"
+        f"{other}就站在对面，{other_exp + '，' if other_exp else ''}两人之间隔着几步的距离，谁都没有先让开。",
+        f"“{_pick(['事情到了这一步，已经不由你说了算。', '这件事，你还要瞒多久？', '你确定自己扛得住接下来的后果吗？'], seed)}”"
+        f"{lead}把话说出口，声音压得很低，却字字清楚。{other}沉默了一瞬，才缓缓抬起眼。",
+    ]
+    for part in (escalation, motivation, cost, impact, payoff):
+        if part:
+            paras.append(part)
+    core = "\n\n".join(paras)
+    hook = f"{sname}外忽然传来一声轻响，{lead}抬头看过去——这件事，还没有结束。"
+    fillers = _body_fillers(context, seed)
+    text = core
+    i = 0
+    while len(text) + len(hook) + 2 < min_chars and i < 200:
+        text = text + "\n\n" + fillers[i % len(fillers)]
+        i += 1
+    return text + "\n\n" + hook
+
+
+def extend_body(body: str, context: dict, min_chars: int = 400) -> str:
+    """大模型正文不足 min_chars 字时，用本地段落补齐到要求字数。"""
+    body = (body or "").strip()
+    if len(body) >= min_chars:
+        return body
+    seed = _seed(body, (context.get("beat") or {}).get("title", ""))
+    fillers = _body_fillers(context, seed)
+    names = _names_from_context(context)
+    lead = names[0]
+    tail = f"屋子里的安静持续了很久，{lead}知道，下一场风波已经在路上了。"
+    text = body
+    i = 0
+    while len(text) < min_chars and i < 200:
+        text = text + "\n\n" + fillers[i % len(fillers)]
+        i += 1
+    if len(text) < min_chars:
+        text = text + "\n\n" + tail
+    return text
 

@@ -2,11 +2,12 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from .config import settings
-from .database import Base, SessionLocal, engine
+from .database import Base, SessionLocal, engine, migrate_schema
 from .routers import exports, generation, materials, projects, prompt
 from .seed import seed_demo_if_empty
 
 Base.metadata.create_all(bind=engine)
+migrate_schema()
 
 app = FastAPI(title=settings.app_name, version=settings.version)
 
