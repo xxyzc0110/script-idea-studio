@@ -161,7 +161,7 @@ function fileStem(name: string) {
 }
 
 function openPrompt() {
-  uni.navigateTo({ url: '/pages/prompt/prompt' })
+  uni.navigateTo({ url: '/pages/promptgen/prompt' })
 }
 
 function openImport() {
