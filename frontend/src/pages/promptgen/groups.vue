@@ -50,8 +50,20 @@
 
     <SheetModal v-if="showAdd" :title="`添加${kindLabel}组`" @close="closeAdd">
       <view class="field">
+        <text class="field-label">从文档导入提示词（可选）</text>
+        <view class="btn plain sm" :class="{ disabled: importing }" @tap="pickDoc">{{ importing ? '正在识别…' : '📄 选择文档并识别提示词' }}</view>
+        <view class="doc-hint mt8">支持 txt / md / docx / pdf。识别出的文字会填入下方「提示词正文」，可继续修改。</view>
+        <view v-if="docName" class="doc-hint mt8">已识别「{{ docName }}」共 {{ docLength }} 字。</view>
+        <view v-if="candidates.length" class="mt8">
+          <text class="doc-hint">识别到 {{ candidates.length }} 段候选提示词，点击只填入该段，不点选则使用全文：</text>
+          <view class="cand-list mt8">
+            <view v-for="(b, i) in candidates" :key="i" class="chip cand-chip" @tap="useCandidate(b)">{{ b.title }}</view>
+          </view>
+        </view>
+      </view>
+      <view class="field mt16">
         <text class="field-label">组名称</text>
-        <input class="input" :maxlength="-1" v-model="form.name" :placeholder="kind === 'scene' ? '例如：雨夜医院走廊' : '例如：30岁女医生'" />
+        <input class="input" :maxlength="-1" v-model="form.name" @input="nameAuto = false" :placeholder="kind === 'scene' ? '例如：雨夜医院走廊' : '例如：30岁女医生'" />
       </view>
       <view class="field mt16">
         <text class="field-label">简介（可选）</text>
@@ -69,7 +81,7 @@
         <text class="field-label">负面提示词（可选）</text>
         <textarea class="textarea" :maxlength="-1" v-model="form.negative" placeholder="留空则使用内置默认禁止项" />
       </view>
-      <view class="btn primary block mt16" :class="{ disabled: busy }" @tap="save">{{ busy ? '保存中…' : '保存' }}</view>
+      <view class="btn primary block mt16" :class="{ disabled: busy || importing }" @tap="save">{{ busy ? '保存中…' : '保存' }}</view>
     </SheetModal>
   </view>
 </template>
@@ -77,7 +89,7 @@
 <script setup lang="ts">
 import { computed, reactive, ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
-import { api, confirmModal, errorText, toast } from '@/api/http'
+import { API_BASE, api, confirmModal, errorText, toast } from '@/api/http'
 import SheetModal from '@/components/SheetModal.vue'
 
 const kind = ref<'scene' | 'character'>('scene')
@@ -86,6 +98,11 @@ const loading = ref(true)
 const busy = ref(false)
 const showAdd = ref(false)
 const expandedId = ref<number | null>(null)
+const importing = ref(false)
+const candidates = ref<any[]>([])
+const docName = ref('')
+const docLength = ref(0)
+const nameAuto = ref(false)
 const builtin = reactive({ scenes: 0, characters: 0 })
 const form = reactive({ name: '', summary: '', prompt: '', pair_desc: '', negative: '' })
 
@@ -97,6 +114,84 @@ function resetForm() {
   form.prompt = ''
   form.pair_desc = ''
   form.negative = ''
+  candidates.value = []
+  docName.value = ''
+  docLength.value = 0
+  nameAuto.value = false
+}
+
+function pickDoc() {
+  if (importing.value) return
+  // #ifdef H5
+  uni.chooseFile({
+    count: 1,
+    extension: ['.txt', '.md', '.docx', '.pdf'],
+    success: (res: any) => {
+      const f = res.tempFiles && res.tempFiles[0]
+      if (f) uploadDoc(f)
+    },
+    fail: () => {},
+  })
+  // #endif
+  // #ifdef MP-WEIXIN
+  uni.chooseMessageFile({
+    count: 1,
+    type: 'file',
+    extension: ['.txt', '.md', '.docx', '.pdf'],
+    success: (res: any) => {
+      const f = res.tempFiles && res.tempFiles[0]
+      if (f) uploadDoc(f)
+    },
+    fail: () => {},
+  })
+  // #endif
+  // #ifndef H5
+  // #ifndef MP-WEIXIN
+  toast('当前端暂不支持选择文件，请直接粘贴提示词文本')
+  // #endif
+  // #endif
+}
+
+function uploadDoc(f: any) {
+  importing.value = true
+  uni.uploadFile({
+    url: `${API_BASE}/api/prompt/extract`,
+    filePath: f.path || '',
+    name: 'file',
+    success: (res: any) => {
+      let data: any = res.data
+      try { data = typeof data === 'string' ? JSON.parse(data) : data } catch { /* ignore */ }
+      if (res.statusCode >= 400) {
+        toast(data?.detail ? String(data.detail) : '识别失败')
+      } else {
+        applyExtract(data)
+      }
+    },
+    fail: (err: any) => toast(errorText(err)),
+    complete: () => { importing.value = false },
+  })
+}
+
+function applyExtract(data: any) {
+  const text = String(data?.text || '')
+  form.prompt = text
+  candidates.value = Array.isArray(data?.blocks) ? data.blocks : []
+  if (!form.name.trim()) {
+    form.name = String(data?.title_hint || '')
+    nameAuto.value = true
+  }
+  docName.value = String(data?.filename || '')
+  docLength.value = Number(data?.length) || text.length
+  toast(`已识别 ${docLength.value} 字`, 'success')
+}
+
+function useCandidate(b: any) {
+  form.prompt = String(b?.content || '')
+  if (!form.name.trim() || nameAuto.value) {
+    form.name = String(b?.title || '')
+    nameAuto.value = true
+  }
+  toast('已填入该段提示词', 'success')
 }
 
 async function load() {
@@ -132,7 +227,7 @@ function openAdd() {
 }
 
 function closeAdd() {
-  if (busy.value) return
+  if (busy.value || importing.value) return
   showAdd.value = false
 }
 
@@ -217,5 +312,21 @@ onShow(() => {
   color: #4a443a;
   white-space: pre-wrap;
   word-break: break-word;
+}
+.doc-hint {
+  font-size: 24rpx;
+  line-height: 1.6;
+  color: #7a7264;
+}
+.cand-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12rpx;
+}
+.cand-chip {
+  max-width: 100%;
+  white-space: normal;
+  word-break: break-all;
+  line-height: 1.5;
 }
 </style>
